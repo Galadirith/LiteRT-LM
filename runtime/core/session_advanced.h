@@ -189,11 +189,11 @@ class SessionAdvanced : public Engine::Session {
   }
 
   // TODO b/409401231 - Add unit tests for this function.
-  absl::StatusOr<std::unique_ptr<Session>> Clone() override
+  absl::StatusOr<std::unique_ptr<Engine::Session>> Clone() override
       ABSL_LOCKS_EXCLUDED(mutex_);
 
   // TODO b/409401231 - Add unit tests for this function.
-  absl::StatusOr<std::unique_ptr<Session>> CloneAsync(
+  absl::StatusOr<std::unique_ptr<Engine::Session>> CloneAsync(
       absl::AnyInvocable<void(absl::StatusOr<Responses>)> callback) override
       ABSL_LOCKS_EXCLUDED(mutex_);
 
@@ -225,7 +225,7 @@ class SessionAdvanced : public Engine::Session {
         last_task_ids_(last_task_ids) {}
 
   // The implementation of CloneAsync which assumes mutex_ is locked.
-  absl::StatusOr<std::unique_ptr<Session>> CloneAsyncLocked(
+  absl::StatusOr<std::unique_ptr<Engine::Session>> CloneAsyncLocked(
       absl::AnyInvocable<void(absl::StatusOr<Responses>)> callback)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
 
