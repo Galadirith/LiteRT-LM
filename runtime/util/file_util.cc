@@ -68,6 +68,18 @@ std::pair<absl::string_view, absl::string_view> SplitPath(
                         absl::ClippedSubstr(path, pos + 1));
 }
 
+#if defined(_WIN32)
+std::wstring Utf8ToWideChar(absl::string_view utf8) {
+  if (utf8.empty()) return std::wstring();
+  int size_required = MultiByteToWideChar(
+      CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0);
+  std::wstring utf16(size_required, 0);
+  MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()),
+                      &utf16[0], size_required);
+  return utf16;
+}
+#endif
+
 }  // namespace
 
 // 40% of the time in JoinPath() is from calls with 2 arguments, so we
@@ -107,35 +119,31 @@ absl::StatusOr<std::string> GetFileCacheIdentifier(absl::string_view path) {
     }
   }
 
-  std::error_code ec;
-  std::filesystem::path p{path_str};
-
-  if (!std::filesystem::exists(p, ec) || ec) {
-    return absl::InternalError(absl::StrCat("File does not exist: ", path));
-  }
-
-  auto size = std::filesystem::file_size(p, ec);
-  if (ec) {
+  std::string identifier;
+#if defined(_WIN32)
+  std::wstring wide_path = Utf8ToWideChar(path);
+  WIN32_FILE_ATTRIBUTE_DATA attr;
+  if (!GetFileAttributesExW(wide_path.c_str(), GetFileExInfoStandard, &attr)) {
     return absl::InternalError(
-        absl::StrCat("Failed to get file size: ", ec.message()));
+        absl::StrCat("Failed to get file attributes: ", path));
   }
-
-  auto mtime = std::filesystem::last_write_time(p, ec);
-  if (ec) {
-    return absl::InternalError(
-        absl::StrCat("Failed to get last write time: ", ec.message()));
+  ULARGE_INTEGER ull;
+  ull.LowPart = attr.ftLastWriteTime.dwLowDateTime;
+  ull.HighPart = attr.ftLastWriteTime.dwHighDateTime;
+  int64_t seconds =
+      static_cast<int64_t>(ull.QuadPart / 10000000ULL) - 11644473600LL;
+  int64_t size =
+      (static_cast<int64_t>(attr.nFileSizeHigh) << 32) | attr.nFileSizeLow;
+  identifier = absl::StrCat(seconds, "_", size);
+#else
+  struct stat info;
+  if (stat(path_str.c_str(), &info) < 0) {
+    return absl::ErrnoToStatus(errno,
+                               absl::StrCat("stat() failed for: ", path));
   }
+  identifier = absl::StrCat(info.st_mtime, "_", info.st_size);
+#endif
 
-  auto current_file_time = std::filesystem::file_time_type::clock::now();
-  auto current_sys_time = std::chrono::system_clock::now();
-  auto sys_time =
-      std::chrono::time_point_cast<std::chrono::system_clock::duration>(
-          mtime - current_file_time + current_sys_time);
-  auto duration = sys_time.time_since_epoch();
-  auto seconds =
-      std::chrono::duration_cast<std::chrono::seconds>(duration).count();
-
-  std::string identifier = absl::StrCat(seconds, "_", size);
   {
     absl::MutexLock lock(cached_identifiers_mutex.get());
     (*cached_identifiers)[path_str] = identifier;
