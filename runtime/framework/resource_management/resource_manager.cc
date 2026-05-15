@@ -746,7 +746,7 @@ absl::Status ResourceManager::TryLoadingAudioExecutor() {
         (llm_executor_settings_->GetBackend() == Backend::GPU_ARTISAN);
   }
 
-  absl::MutexLock lock(audio_executor_mutex_);
+  absl::MutexLock lock(&audio_executor_mutex_);
   if (audio_executor_ != nullptr) {
     return absl::OkStatus();
   }
