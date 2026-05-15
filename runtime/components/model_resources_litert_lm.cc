@@ -48,6 +48,25 @@
 
 namespace litert::lm {
 
+namespace {
+
+absl::StatusOr<litert::Model> CreateModelFromFileSection(ScopedFile& model_file,
+                                                         uint64_t begin_offset,
+                                                         uint64_t end_offset) {
+  if (end_offset <= begin_offset) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("Invalid LiteRT-LM section range: [", begin_offset, ", ",
+                     end_offset, ")"));
+  }
+
+  LITERT_ASSIGN_OR_RETURN(
+      auto model, litert::Model::CreateFromFd(model_file.file(), begin_offset,
+                                              end_offset - begin_offset));
+  return model;
+}
+
+}  // namespace
+
 // static
 absl::StatusOr<std::unique_ptr<ModelResources>> ModelResourcesLitertLm::Create(
     std::unique_ptr<LitertLmLoader> litert_lm_loader) {
@@ -60,6 +79,22 @@ absl::StatusOr<const litert::Model*> ModelResourcesLitertLm::GetTFLiteModel(
   auto it = model_map_.find(model_type);
   if (it != model_map_.end()) {
     return it->second.get();
+  }
+
+  auto scoped_file = litert_lm_loader_->GetScopedFile();
+  auto section_location = litert_lm_loader_->GetSectionLocation(
+      BufferKey(schema::AnySectionDataType_TFLiteModel, model_type));
+  if (scoped_file.ok() && section_location.ok()) {
+    auto model_from_section = CreateModelFromFileSection(
+        scoped_file->get(), section_location->first, section_location->second);
+    if (model_from_section.ok()) {
+      model_map_[model_type] =
+          std::make_unique<litert::Model>(std::move(*model_from_section));
+      return model_map_[model_type].get();
+    }
+    ABSL_LOG(WARNING) << "Falling back to buffer-backed LiteRT model load for "
+                      << ModelTypeToString(model_type) << ": "
+                      << model_from_section.status();
   }
 
   litert::BufferRef<uint8_t> buffer_ref =
