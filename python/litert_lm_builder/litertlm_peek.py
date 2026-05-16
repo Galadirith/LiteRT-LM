@@ -22,6 +22,7 @@ from google.protobuf import text_format
 from litert_lm_builder import litertlm_core
 from litert_lm.runtime.proto import llm_metadata_pb2
 from litert_lm.schema.core import litertlm_header_schema_py_generated as schema
+from litert_lm.schema.tflite import tflite_schema_py_generated as tflite_schema
 
 # --- ANSI Escape Code Definitions ---
 ANSI_BOLD = "\033[1m"
@@ -258,6 +259,88 @@ def _dump_tflite_weight(
       output_stream,
       _get_tflite_weight_filename,
   )
+
+
+def _inspect_tflite_model(
+    file_stream: IO[bytes],
+    section_object: schema.SectionObject,
+    output_stream: IO[str],
+) -> None:
+  """Parses a TFLite model and displays signature input/output names."""
+  file_stream.seek(section_object.BeginOffset())
+  model_data = file_stream.read(
+      section_object.EndOffset() - section_object.BeginOffset()
+  )
+  try:
+    model = tflite_schema.Model.GetRootAs(model_data, 0)
+  except Exception as e:
+    output_stream.write(
+        f"{' ' * INDENT_SPACES}TFLite Model Info: <parse error: {e}>\n"
+    )
+    return
+
+  output_stream.write(f"{' ' * INDENT_SPACES}TFLite Model Info:\n")
+
+  if model.SignatureDefsLength() > 0:
+    for i in range(model.SignatureDefsLength()):
+      sig = model.SignatureDefs(i)
+      sig_key = sig.SignatureKey()
+      if sig_key:
+        sig_key = sig_key.decode("utf-8") if isinstance(sig_key, bytes) else sig_key
+      else:
+        sig_key = f"signature_{i}"
+      output_stream.write(
+          f"{' ' * (INDENT_SPACES * 2)}Signature: {sig_key}\n"
+      )
+
+      if sig.InputsLength() > 0:
+        output_stream.write(f"{' ' * (INDENT_SPACES * 3)}Inputs:\n")
+        for j in range(sig.InputsLength()):
+          inp = sig.Inputs(j)
+          name = inp.Name()
+          name = name.decode("utf-8") if isinstance(name, bytes) else name
+          output_stream.write(
+              f"{' ' * (INDENT_SPACES * 4)}- {name}\n"
+          )
+
+      if sig.OutputsLength() > 0:
+        output_stream.write(f"{' ' * (INDENT_SPACES * 3)}Outputs:\n")
+        for j in range(sig.OutputsLength()):
+          out = sig.Outputs(j)
+          name = out.Name()
+          name = name.decode("utf-8") if isinstance(name, bytes) else name
+          output_stream.write(
+              f"{' ' * (INDENT_SPACES * 4)}- {name}\n"
+          )
+  elif model.SubgraphsLength() > 0:
+    subgraph = model.Subgraphs(0)
+    output_stream.write(
+        f"{' ' * (INDENT_SPACES * 2)}Signature: <none, using subgraph 0>\n"
+    )
+
+    if subgraph.InputsLength() > 0:
+      output_stream.write(f"{' ' * (INDENT_SPACES * 3)}Inputs:\n")
+      for j in range(subgraph.InputsLength()):
+        tensor_idx = subgraph.Inputs(j)
+        if tensor_idx < subgraph.TensorsLength():
+          tensor = subgraph.Tensors(tensor_idx)
+          name = tensor.Name()
+          name = name.decode("utf-8") if isinstance(name, bytes) else name
+          output_stream.write(
+              f"{' ' * (INDENT_SPACES * 4)}- {name}\n"
+          )
+
+    if subgraph.OutputsLength() > 0:
+      output_stream.write(f"{' ' * (INDENT_SPACES * 3)}Outputs:\n")
+      for j in range(subgraph.OutputsLength()):
+        tensor_idx = subgraph.Outputs(j)
+        if tensor_idx < subgraph.TensorsLength():
+          tensor = subgraph.Tensors(tensor_idx)
+          name = tensor.Name()
+          name = name.decode("utf-8") if isinstance(name, bytes) else name
+          output_stream.write(
+              f"{' ' * (INDENT_SPACES * 4)}- {name}\n"
+          )
 
 
 def _get_generic_section_file_extension(data_type_str: str) -> str:
@@ -543,6 +626,7 @@ def peek_litertlm_file(
         elif data_type == schema.AnySectionDataType.TFLiteModel:
           section_info["section_type"] = "TFLiteModel"
           section_info["model_type"] = model_type
+          _inspect_tflite_model(file_stream, section_object, output_stream)
           dumped_file_name = _dump_tflite_model(
               file_stream, section_object, i, dump_files_dir, output_stream
           )

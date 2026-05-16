@@ -31,6 +31,7 @@ STAGING_DIR="/tmp/litertlm_builder"
 echo "Building Proto and FlatBuffer bindings..."
 bazel build --config=hermetic_linux //runtime/proto:all
 bazel build --config=hermetic_linux //schema/core:litertlm_header_schema_py
+bazel build --config=hermetic_linux //schema/tflite:tflite_schema_py
 
 
 # Create a temporary staging directory
@@ -44,11 +45,13 @@ mkdir -p "${STAGING_DIR}"
 echo "Copying python/litert_lm_builder contents..."
 mkdir -p "${STAGING_DIR}/litert_lm_builder"
 mkdir -p "${STAGING_DIR}/litert_lm_builder/schema/core"
+mkdir -p "${STAGING_DIR}/litert_lm_builder/schema/tflite"
 mkdir -p "${STAGING_DIR}/litert_lm_builder/runtime/proto"
 
 # Create necessary __init__.py files for sub-packages
 touch "${STAGING_DIR}/litert_lm_builder/schema/__init__.py"
 touch "${STAGING_DIR}/litert_lm_builder/schema/core/__init__.py"
+touch "${STAGING_DIR}/litert_lm_builder/schema/tflite/__init__.py"
 touch "${STAGING_DIR}/litert_lm_builder/runtime/__init__.py"
 touch "${STAGING_DIR}/litert_lm_builder/runtime/proto/__init__.py"
 
@@ -64,31 +67,26 @@ cp -f "${WORKSPACE_ROOT}/bazel-bin/runtime/proto/"*_pb2.py "${STAGING_DIR}/liter
 
 # Rewrite absolute imports in generated Protobuf files
 echo "Rewriting absolute imports in Protobuf files..."
-find "${STAGING_DIR}/litert_lm_builder/runtime/proto" -name "*_pb2.py" -exec sed -i 's/from runtime.proto/from litert_lm_builder.runtime.proto/g' {} \;
+find "${STAGING_DIR}/litert_lm_builder/runtime/proto" -name "*_pb2.py" -exec sed -i.bak 's/from runtime.proto/from litert_lm_builder.runtime.proto/g' {} \; -exec rm -f {}.bak \;
 
 # Copy the generated FlatBuffer Python file
 echo "Copying FlatBuffer bindings..."
 find "${WORKSPACE_ROOT}/bazel-bin/schema/core" -name "*.py" -exec cp -f {} "${STAGING_DIR}/litert_lm_builder/schema/core/" \;
 
+# Copy the generated TFLite schema FlatBuffer Python file
+echo "Copying TFLite schema FlatBuffer bindings..."
+find "${WORKSPACE_ROOT}/bazel-bin/schema/tflite" -name "*.py" -exec cp -f {} "${STAGING_DIR}/litert_lm_builder/schema/tflite/" \;
+
 # Rewrite imports in all Python files in the package to use the new layout
 echo "Rewriting imports in all Python files..."
-find "${STAGING_DIR}/litert_lm_builder" -name "*.py" -exec sed -i -e 's/from litert_lm\.python\.litert_lm_builder/from litert_lm_builder/g' -e 's/from litert_lm\./from litert_lm_builder\./g' {} \;
+find "${STAGING_DIR}/litert_lm_builder" -name "*.py" -exec sed -i.bak -e 's/from litert_lm\.python\.litert_lm_builder/from litert_lm_builder/g' -e 's/from litert_lm\./from litert_lm_builder\./g' {} \; -exec rm -f {}.bak \;
 
 cd "${STAGING_DIR}"
-
-# Install uv using its official installer without relying on pip
-curl -LsSf https://astral.sh/uv/install.sh | sh
-export PATH="$HOME/.local/bin:$PATH"
 
 # Build the wheel (uv handles isolation and dependencies automatically!)
 export UV_NO_CONFIG=1
 export UV_INDEX_URL=https://pypi.org/simple
 uv build
-
-# Verify CLI works
-uv tool install dist/litert_lm_builder*.whl
-litert-lm-builder --help
-litert-lm-peek --help
 
 # Create a fresh isolated environment to test wheel installation
 mkdir -p ${STAGING_DIR}/test_venv
@@ -97,6 +95,10 @@ uv venv
 source .venv/bin/activate
 
 uv pip install ${STAGING_DIR}/dist/litert_lm_builder*.whl
+
+# Verify CLI works
+litert-lm-builder --help
+litert-lm-peek --help
 
 # Verify successful import
 python3 -c "import litert_lm_builder; print(litert_lm_builder.LitertLmFileBuilder)"

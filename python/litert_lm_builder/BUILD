@@ -52,6 +52,7 @@ pytype_strict_library(
         ":litertlm_core",
         "//runtime/proto:llm_metadata_py_pb2",
         "//schema/core:litertlm_header_schema_py",
+        "//schema/tflite:tflite_schema_py",
         "@com_google_protobuf//:protobuf_python",
     ],
 )

@@ -14,7 +14,9 @@ This document outlines how to build, test, and package the
 
 ## Building and Packaging
 
-To build the package and create a `.whl` distribution, use the helper script:
+First read and follow
+[`build-and-run.md`](../../docs/getting-started/build-and-run.md). Then to build
+the package and create a `.whl` distribution, use the helper script:
 
 ```bash
 ./bundle_pypi_package.sh
@@ -31,11 +33,11 @@ To build the package and create a `.whl` distribution, use the helper script:
 3.  **Import Rewriting**: It searches and rewrites Protobuf/FlatBuffer internal
     imports and imports in all python files so they match the expected
     `litert_lm_builder` packaged namespace.
-4.  **Wheel Generation**: It sets up a virtual environment, installs `uv`, and
-    invokes `uv build --no-build-isolation` to generate a self-contained `.whl`
-    artifact in `/tmp/litertlm_builder/dist/`.
-5.  **Verification**: The script installs the generated wheel and runs `--help`
-    on CLI tools to verify installation.
+4.  **Wheel Generation**: It sets up a virtual environment, and invokes `uv
+    build --no-build-isolation` to generate a self-contained `.whl` artifact in
+    `/tmp/litertlm_builder/dist/`.
+5.  **Verification**: The script installs the generated wheel in a fresh
+    isolated environment and runs `--help` on CLI tools to verify installation.
 
 ## Testing locally
 
@@ -49,3 +51,11 @@ uv pip install /tmp/litertlm_builder/dist/*.whl
 litert-lm-builder --help
 litert-lm-peek --help
 ```
+
+## Example usage
+
+
+1.  **Inspect the contents of a LiteRT-LM file**:
+    ```
+    litert-lm-peek --litertlm_file $(HF_HUB_OFFLINE=1 hf download --quiet litert-community/gemma-4-E2B-it-litert-lm gemma-4-E2B-it.litertlm)
+    ```
